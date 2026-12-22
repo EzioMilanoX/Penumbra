@@ -13,6 +13,7 @@ from __future__ import annotations
 from ouroboros.interfaces.renderer import IRenderer
 
 from penumbra import achievements
+from penumbra.light_edge import LightEdges
 from penumbra.state import (
     LUMEN,
     OUTCOME_COMPLETE,
@@ -96,6 +97,11 @@ _TRAIL_STEP = 6
 """Um ponto do caminho gravado a cada 6 ticks (0,1 s): denso o bastante para
 ler a rota, ralo o bastante para nao virar uma linha que esconde o terreno."""
 
+_CAUSE_DASH = 8.0
+_CAUSE_GAP = 6.0
+"""O traco da linha da causa no paradoxo. Tracejada, e nao cheia, para nao
+ser lida como um raio de luz -- e uma ligacao, nao um objeto do mundo."""
+
 
 class PenumbraHud:
     """Callable registrado em `GameLoop.set_on_draw_ui`.
@@ -135,10 +141,13 @@ class PenumbraHud:
         self._playfield_height = tuning.world.grid_rows * tuning.world.cell_size
         self._sides = (tuning.lumen, tuning.umbra)
         self._visible = visible if visible is not None else (lambda: True)
+        self._edges = LightEdges(runtime.terrain, state)
+        """A borda da luz: contorno entre donos e pino no chao da Lumen."""
 
     def __call__(self, renderer: IRenderer) -> None:
         if not self._visible():
             return
+        self._edges.draw(renderer)
         echo = self._tape is not None and self._state.tape_phase != TAPE_OFF
         if echo:
             self._draw_echo_trail(renderer)
@@ -343,6 +352,7 @@ class PenumbraHud:
         ponte embaixo da Lumen -- e sabe o que mudar."""
         state, tape = self._state, self._tape
         x, y = state.tape_paradox_x, state.tape_paradox_y
+        self._draw_paradox_cause(renderer, x, y)
         renderer.draw_ui_circle(x, y, 18.0, _PERIL, 2)
         renderer.draw_ui_line(x - 10.0, y - 10.0, x + 10.0, y + 10.0, _PERIL, 2)
         renderer.draw_ui_line(x - 10.0, y + 10.0, x + 10.0, y - 10.0, _PERIL, 2)
@@ -368,3 +378,27 @@ class PenumbraHud:
         renderer.draw_text(center_x, py + 98.0,
                            f"{rerecord}: regravar a Lumen desde 1 s antes do ponto marcado",
                            11, _GOLD_DIM, anchor="center")
+
+    def _draw_paradox_cause(self, renderer: IRenderer, x: float, y: float) -> None:
+        """A linha da causa: da Umbra (quem agiu no presente) ate o eco que
+        caiu, tracejada, com um anel em volta dela.
+
+        O ponto marcado diz ONDE o passado quebrou; a linha diz POR QUEM. Ela
+        aponta para o ser e nao para a lampada apagada ou para a alavanca: no
+        laco so a Umbra age, e o que o jogador muda na proxima tentativa e o
+        que ELA faz."""
+        state = self._state
+        cx, cy = state.tape_cause_x, state.tape_cause_y
+        dx, dy = x - cx, y - cy
+        length = (dx * dx + dy * dy) ** 0.5
+        renderer.draw_ui_circle(cx, cy, 16.0, _PERIL, 1)
+        if length < 24.0:
+            return   # a causa esta em cima do efeito: o anel ja diz tudo
+        ux, uy = dx / length, dy / length
+        position = 16.0                       # sai da borda do anel da Umbra
+        end = length - 18.0                   # e para na borda do anel do eco
+        while position < end:
+            stop = min(position + _CAUSE_DASH, end)
+            renderer.draw_ui_line(cx + ux * position, cy + uy * position,
+                                  cx + ux * stop, cy + uy * stop, _PERIL, 2)
+            position = stop + _CAUSE_GAP

@@ -1,5 +1,6 @@
 """
-Gera a musica de fundo de Penumbra: uma faixa por capitulo, sintetizada.
+Gera a musica de fundo de Penumbra: uma faixa por capitulo, uma para o menu
+e uma para cada fim, sintetizadas.
 
     python -m tools.generate_music          # reescreve data/music/*.wav
 
@@ -23,6 +24,15 @@ Cada capitulo tem a funcao dele, e a musica segue a funcao, nao um tema:
 * **III · Especiais** -- mi frigio, 66 bpm. Um drone que respira (a fonte
   incha e contrai) e o segundo grau menor, o fa, puxando contra o mi. O
   capitulo que quebra a propria regra soa sem chao.
+
+## Menu e fim
+
+* **Menu** -- la menor, 63 bpm. As duas vozes apresentadas: a Lumen aguda
+  (vidro) diz o tema, a Umbra grave (corda) responde embaixo.
+* **Fim, fundidos** -- la maior, 60 bpm. O tema em UNISSONO: as duas vozes na
+  mesma nota, ao mesmo tempo -- o que o jogo inteiro proibiu.
+* **Fim, separados** -- la menor, 66 bpm. CONTRAPONTO: a Umbra espelha a
+  Lumen (ela sobe, a outra desce), meio tempo atras, e nao resolve.
 
 ## Por que fecha o laco sem emenda
 
@@ -217,17 +227,109 @@ def chapter_three() -> Track:
     return track
 
 
+# ---------------------------------------------------------------------------
+# menu e fim
+# ---------------------------------------------------------------------------
+
+_THEME = (76, 74, 72, 69, 72, 74, 76, 79)
+"""O tema dos dois, em la menor: desce e volta. A Lumen o diz no menu, os dois
+o dizem juntos no fim de quem se funde."""
+
+
+def menu() -> Track:
+    """O menu: as duas vozes apresentadas, sem pressa.
+
+    Lumen aguda (vidro) e Umbra grave (corda dedilhada), em la menor, 63 bpm.
+    Uma fala, a outra responde -- como no capitulo II, mas mais devagar e sem
+    nunca se encontrarem: e a porta do jogo, antes de qualquer escolha."""
+    rng = np.random.default_rng(404)
+    track = Track(bpm=63, bars=8)
+    # Am - F - C - G(sus4), dois compassos cada
+    chords = ((57, 60, 64), (53, 57, 60), (55, 60, 64), (55, 60, 62))
+    roots = (33, 29, 36, 31)
+    umbra = ((45, 52, 48), (41, 48, 45), (48, 43, 52), (43, 50, 47))
+    for bar in range(8):
+        beat0 = bar * 4.0
+        index = (bar // 2) % 4
+        if bar % 2 == 0:
+            track.chord(chords[index], beat0, 7.6, 0.12, PAD)
+            track.note(midi(roots[index] + 12), beat0, 3.5, 0.30, BASS)
+            for i in range(4):                       # a Lumen: metade do tema
+                note = _THEME[(i + 4 * (bar // 4)) % len(_THEME)]
+                track.note(midi(note), beat0 + i * 1.0, 0.9, 0.28 + 0.05 * float(rng.random()), GLASS)
+        else:
+            for i, note in enumerate(umbra[index]):  # a Umbra: a resposta, embaixo
+                track.note(midi(note), beat0 + 0.5 + i * 1.0, 0.9, 0.38 + 0.05 * float(rng.random()), PLUCK)
+    track.echo(delays_beats=(1.0, 2.0), gains=(0.24, 0.10))
+    return track
+
+
+def ending_fused() -> Track:
+    """Fundidos: as duas vozes em UNISSONO -- a mesma nota, ao mesmo tempo.
+
+    E o que o jogo inteiro proibiu (os dois no mesmo lugar), e por isso soa
+    calmo e um pouco vazio: resolve, mas so ha uma linha. La maior, a
+    terca maior que o menu nunca teve."""
+    track = Track(bpm=60, bars=8)
+    # A - D - A - E, dois compassos cada
+    chords = ((57, 61, 64), (50, 57, 62), (57, 61, 64), (52, 56, 59))
+    theme = tuple(note + (1 if note % 12 == 0 else 0) for note in _THEME)   # do -> do#
+    for bar in range(8):
+        beat0 = bar * 4.0
+        if bar % 2 == 0:
+            track.chord(chords[(bar // 2) % 4], beat0, 7.8, 0.13, PAD)
+        for i in range(4):
+            note = theme[(i + 4 * bar) % len(theme)]
+            start = beat0 + i * 1.0
+            track.note(midi(note), start, 0.95, 0.26, GLASS)    # a Lumen
+            track.note(midi(note), start, 0.95, 0.30, PLUCK)    # a Umbra, na MESMA nota
+    track.breathe(period_beats=16.0, depth=0.2)
+    track.echo(delays_beats=(1.0, 2.0), gains=(0.30, 0.14))
+    return track
+
+
+def ending_apart() -> Track:
+    """Separados: CONTRAPONTO -- duas linhas que andam em sentidos opostos.
+
+    Quando a Lumen sobe a Umbra desce, e elas nunca atacam juntas (a Umbra
+    entra meio tempo depois). E o jogo dito em musica, e continua: o
+    problema que faz os dois existirem fica, e a faixa termina sem resolver,
+    no acorde de mi."""
+    rng = np.random.default_rng(606)
+    track = Track(bpm=66, bars=8)
+    chords = ((57, 60, 64), (53, 57, 60), (50, 53, 57), (52, 56, 59))   # Am - F - Dm - E
+    lumen = ((76, 77, 79, 81), (81, 79, 77, 76), (74, 76, 77, 79), (80, 79, 76, 74))
+    for bar in range(8):
+        beat0 = bar * 4.0
+        index = (bar // 2) % 4
+        if bar % 2 == 0:
+            track.chord(chords[index], beat0, 7.6, 0.11, PAD)
+        phrase = lumen[index] if bar % 2 == 0 else lumen[index][::-1]
+        for i, note in enumerate(phrase):
+            # espelho em torno do la 57: a Lumen sobe, a Umbra desce
+            mirrored = 57 - (note - 76) - 12
+            track.note(midi(note), beat0 + i * 1.0, 0.8, 0.27 + 0.04 * float(rng.random()), GLASS)
+            track.note(midi(mirrored), beat0 + 0.5 + i * 1.0, 0.8, 0.36 + 0.04 * float(rng.random()), PLUCK)
+    track.echo(delays_beats=(0.75, 1.5), gains=(0.24, 0.10))
+    return track
+
+
 TRACKS = {
     1: ("capitulo_1.wav", chapter_one),
     2: ("capitulo_2.wav", chapter_two),
     3: ("capitulo_3.wav", chapter_three),
+    "menu": ("menu.wav", menu),
+    "fundidos": ("fim_fundidos.wav", ending_fused),
+    "separados": ("fim_separados.wav", ending_apart),
 }
-"""Capitulo -> (arquivo em `data/music/`, gerador)."""
+"""Faixa -> (arquivo em `data/music/`, gerador). Os capitulos pelo numero; o
+menu e os dois fins pelo nome -- os do fim sao exatamente os valores de
+`EndingScreen.choice`."""
 
 
-def render(chapter: int) -> np.ndarray:
-    """Os samples PCM de um capitulo, prontos para o WAV."""
-    return TRACKS[chapter][1]().pcm()
+def render(key) -> np.ndarray:
+    """Os samples PCM de uma faixa, prontos para o WAV."""
+    return TRACKS[key][1]().pcm()
 
 
 def write_wav(path: Path, pcm: np.ndarray) -> None:
@@ -240,10 +342,11 @@ def write_wav(path: Path, pcm: np.ndarray) -> None:
 
 
 def main() -> int:
-    for chapter, (name, _) in TRACKS.items():
-        pcm = render(chapter)
+    for key, (name, _) in TRACKS.items():
+        pcm = render(key)
         write_wav(OUT_DIR / name, pcm)
-        print(f"capitulo {chapter}: {OUT_DIR / name}  ({len(pcm) / SAMPLE_RATE:.1f} s)")
+        label = f"capitulo {key}" if isinstance(key, int) else key
+        print(f"{label}: {OUT_DIR / name}  ({len(pcm) / SAMPLE_RATE:.1f} s)")
     return 0
 
 

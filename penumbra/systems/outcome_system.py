@@ -11,7 +11,16 @@ from __future__ import annotations
 from ouroboros.core.systems.base_system import ISystem
 from ouroboros.core.world import World
 
-from penumbra.state import LUMEN, TAPE_RECORD, UMBRA, DualityState
+from penumbra.state import (
+    CAUSE_CONTACT,
+    CAUSE_DISSOLVED,
+    CAUSE_EXTINGUISHED,
+    CAUSE_FELL,
+    LUMEN,
+    TAPE_RECORD,
+    UMBRA,
+    DualityState,
+)
 from penumbra.terrain import Terrain
 from penumbra.tuning import DualityTuning
 
@@ -121,7 +130,7 @@ class OutcomeSystem(ISystem):
         void_top = (terrain.rows - 1) * terrain.cell_size
         for side in self._sides_alive:
             if self._position_y[side] >= void_top:
-                self._state.fail(f"{self._state.side_name(side)} caiu no abismo.")
+                self._state.fail(f"{self._state.side_name(side)} caiu no abismo.", CAUSE_FELL)
                 return
 
     def _check_contact(self) -> None:
@@ -131,7 +140,7 @@ class OutcomeSystem(ISystem):
         overlap_x = abs(self._position_x[LUMEN] - self._position_x[UMBRA]) < (lumen.half_width + umbra.half_width)
         overlap_y = abs(self._position_y[LUMEN] - self._position_y[UMBRA]) < (lumen.half_height + umbra.half_height)
         if overlap_x and overlap_y:
-            self._state.fail("Luz e sombra se tocaram. Os dois se anularam.")
+            self._state.fail("Luz e sombra se tocaram. Os dois se anularam.", CAUSE_CONTACT)
 
     def _advance_peril(self, delta_time: float) -> None:
         state, light_tuning = self._state, self._tuning.light
@@ -152,7 +161,8 @@ class OutcomeSystem(ISystem):
                     state.fail(
                         "Lumen se apagou no escuro."
                         if side == LUMEN
-                        else "Umbra se dissolveu na luz."
+                        else "Umbra se dissolveu na luz.",
+                        CAUSE_EXTINGUISHED if side == LUMEN else CAUSE_DISSOLVED,
                     )
                     return
                 state.peril[side] = peril

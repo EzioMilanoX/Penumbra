@@ -15,6 +15,8 @@ Tres promessas, cada uma com o seu guardiao:
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
@@ -378,6 +380,38 @@ class TestParadox:
         assert state.message.startswith("Paradoxo")
         assert _cell_x(simulation, 5.0) <= state.tape_paradox_x <= _cell_x(simulation, 12.0)
         assert state.tape_paradox_y < _cell_x(simulation, 13.0), "marcado antes de chegar ao abismo"
+
+    def test_a_linha_da_causa_sai_da_umbra_e_chega_ao_eco(self, simulation):
+        """No paradoxo, uma linha liga a causa ao eco que caiu -- e a causa e
+        o SER que agiu (a Umbra), nao a lampada que ela apagou."""
+        from penumbra.hud import PenumbraHud
+
+        load_custom(simulation, _BRIDGE)
+        self._record_crossing(simulation)
+        _play(simulation, lambda tick: ABILITY if tick == 0 else 0)
+        state = simulation.state
+        assert state.tape_paradox
+        assert (state.tape_cause_x, state.tape_cause_y) == position(simulation, UMBRA)
+
+        lines = []
+
+        class _Lines(_Renderer):
+            def draw_ui_line(self, x1, y1, x2, y2, rgba, width=1):
+                lines.append((x1, y1, x2, y2))
+
+        hud = PenumbraHud(state, simulation.runtime, simulation.tuning,
+                          simulation.world.get_pool("transform"), (896, 616), tape=simulation.tape)
+        hud(_Lines())
+        dashes = [seg for seg in lines
+                  if math.hypot(seg[0] - state.tape_cause_x, seg[1] - state.tape_cause_y) <= 17.0]
+        assert len(dashes) == 1, "o primeiro traco sai da borda do anel da Umbra"
+        far = max(lines, key=lambda seg: math.hypot(seg[2] - state.tape_cause_x, seg[3] - state.tape_cause_y))
+        assert math.hypot(far[2] - state.tape_paradox_x, far[3] - state.tape_paradox_y) <= 19.0, (
+            "o ultimo traco chega ao anel do eco")
+
+        tape = simulation.tape
+        tape.retry_present()
+        assert (state.tape_cause_x, state.tape_cause_y) == (0.0, 0.0), "tentar de novo limpa a causa"
 
     def test_sem_mexer_no_passado_nao_ha_paradoxo(self, simulation):
         """O mesmo cenario, com a Umbra so andando: o eco atravessa a ponte e

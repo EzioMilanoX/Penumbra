@@ -31,6 +31,14 @@ OUTCOME_PLAYING = 0
 OUTCOME_COMPLETE = 1
 OUTCOME_FAILED = 2
 
+CAUSE_EXTINGUISHED = "apagou"
+CAUSE_DISSOLVED = "dissolveu"
+CAUSE_CONTACT = "tocou_o_outro"
+CAUSE_FELL = "caiu"
+CAUSE_PARADOX = "paradoxo"
+"""Os motivos de derrota, em codigo estavel: e o que o registro de sessao
+conta por fase (`penumbra.session`)."""
+
 TAPE_OFF = 0
 TAPE_RECORD = 1
 TAPE_REPLAY = 2
@@ -196,11 +204,21 @@ class DualityState:
         self.tape_paradox_x = 0.0
         self.tape_paradox_y = 0.0
         """Onde o eco estava quando o paradoxo aconteceu -- o ponto marcado."""
+        self.tape_cause_x = 0.0
+        self.tape_cause_y = 0.0
+        """Onde a Umbra estava no paradoxo: a CAUSA. No laco so ela age no
+        presente, entao a linha que o HUD traca daqui ate o ponto marcado
+        aponta para quem mexeu no passado -- e nao para a lampada que apagou,
+        que e so o meio."""
 
         # --- fluxo ---
         self.level_index = 0
         self.outcome = OUTCOME_PLAYING
         self.message = ""
+        self.fail_cause = ""
+        """O motivo da derrota em codigo curto (`CAUSE_*`), para o registro de
+        sessao. A `message` e frase para a tela e pode mudar de redacao; isto
+        nao muda."""
         self.restart_requested = False
 
     def side_name(self, side: int) -> str:
@@ -210,12 +228,13 @@ class DualityState:
     def active_name(self) -> str:
         return _SIDE_NAMES[self.active]
 
-    def fail(self, message: str) -> None:
+    def fail(self, message: str, cause: str = "") -> None:
         """Marca a fase como perdida. O PRIMEIRO motivo do frame vence --
         cair no abismo enquanto se dissolvia deve contar uma historia so."""
         if self.outcome == OUTCOME_PLAYING:
             self.outcome = OUTCOME_FAILED
             self.message = message
+            self.fail_cause = cause
 
     def complete(self, message: str) -> None:
         if self.outcome == OUTCOME_PLAYING:
@@ -316,6 +335,7 @@ class LevelRuntime:
         state = self._state
         state.outcome = OUTCOME_PLAYING
         state.message = ""
+        state.fail_cause = ""
         state.restart_requested = False
         state.door_open = not self._terrain.has_door
         state.active = LUMEN

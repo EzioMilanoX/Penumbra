@@ -24,6 +24,7 @@ headless. Os dois passam por `_assemble`.
 """
 from __future__ import annotations
 
+import atexit
 from dataclasses import dataclass
 
 import numpy as np
@@ -42,6 +43,8 @@ from ouroboros.interfaces.null.null_input_provider import NullInputProvider
 from ouroboros.interfaces.renderer import SHAPE_CIRCLE, SHAPE_RECT
 from ouroboros.roguelite.entities.archetype_loader import ArchetypeLoader
 
+from penumbra import __version__
+from penumbra import session as session_log
 from penumbra.audio import AudioSystem, PenumbraAudio, PenumbraMusic
 from penumbra.backdrop import Backdrop
 from penumbra.hud import PenumbraHud
@@ -179,7 +182,14 @@ def build_game(config: EngineConfig) -> GameLoop:
         # Musica e falas, como o som: so aqui, nunca em `build_simulation`.
         music=PenumbraMusic(game_loop.audio_engine, MUSIC_DIR),
         interludes=load_interludes(INTERLUDES_PATH),
+        # O registro por fase: `%APPDATA%/Penumbra/sessao.jsonl`, ao lado do
+        # progresso. So aqui -- testes e headless nao gravam nada.
+        session_log=session_log.open_log(__version__),
     )
+    # Fechar a janela sai do `GameLoop.run` sem passar pelo `flow.quit`: o
+    # `atexit` garante o `fase_fim`/`sessao_fim` dos dois jeitos (o `close` so
+    # grava na primeira vez).
+    atexit.register(flow.record.close)
     # O HUD e um callback GLOBAL (roda independente da cena no topo), entao
     # ele consulta `flow.hud_visible` -- senao desenha o rodape e os
     # medidores dos seres por cima do menu.

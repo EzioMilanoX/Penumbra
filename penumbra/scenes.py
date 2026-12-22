@@ -50,6 +50,7 @@ from penumbra.menu import (
     interlude_done,
 )
 from penumbra.progress import Progress
+from penumbra.session import MODE_DUO, MODE_ECHO, MODE_SOLO, LevelRecord
 from penumbra.state import (
     OUTCOME_COMPLETE,
     OUTCOME_PLAYING,
@@ -98,8 +99,12 @@ class PenumbraFlow:
         tape=None,
         music=None,
         interludes=None,
+        session_log=None,
     ) -> None:
         self._game_loop = game_loop
+        self.record = LevelRecord(session_log, catalog, state)
+        """O registro por fase (`penumbra.session`). Sem `session_log` conta e
+        nao grava -- e assim que os testes e o headless o veem."""
         self.music = music
         """`penumbra.audio.PenumbraMusic`, ou `None` (testes, headless)."""
         self.interludes = dict(interludes or {})
@@ -144,8 +149,8 @@ class PenumbraFlow:
         """A raiz. O jogo abria na escolha de MODO, que e um passo do caminho
         e nao uma raiz -- e por isso nao havia porta nenhuma pras conquistas,
         pras opcoes nem pra sair."""
-        if self.music is not None:
-            self.music.stop()
+        self.record.leave()
+        self.play_menu_music()
         self._game_loop.reset_scenes(self.main)
 
     def show_achievements(self) -> None:
@@ -165,6 +170,18 @@ class PenumbraFlow:
             return
         self.audio.enabled = bool(self.progress.sound_on) and self.audio.has_engine
         self.audio.volume = float(self.progress.volume)
+
+    def play_menu_music(self) -> None:
+        """A faixa do menu: a raiz, a escolha de modo e a grade de fases. Ela
+        nao recomeca ao andar entre essas telas (`PenumbraMusic.play`)."""
+        if self.music is not None:
+            self.music.play_menu()
+
+    def play_ending_music(self, choice: str) -> None:
+        """A faixa do fim escolhido: unissono se fundir, contraponto se
+        seguirem dois."""
+        if self.music is not None:
+            self.music.play_ending(choice)
 
     def play_chapter_music(self, level_index: int) -> None:
         if self.music is not None:
@@ -203,11 +220,16 @@ class PenumbraFlow:
         progress.save()
 
     def show_title(self) -> None:
+        self.record.leave()
+        self.play_menu_music()
         self._game_loop.reset_scenes(self.title)
 
     def show_menu(self, message: str = "") -> None:
         self._stop_tape()
+        self.record.leave()
         self.menu.message = message
+        self.menu.focus_suggested_once(self.completed)
+        self.play_menu_music()
         self._game_loop.reset_scenes(self.menu)
 
     def show_ending(self) -> None:
@@ -310,6 +332,7 @@ class PenumbraFlow:
 
     def restart_level(self) -> None:
         self._clean_run = False
+        self.record.restart()
         if self.echo_active:
             self.tape.restart()   # o passo corrente do laco, nao a fase inteira
         else:
@@ -335,6 +358,7 @@ class PenumbraFlow:
         self._clean_run = True
         self.unlocked = []
         self.tape.start(level_index)
+        self.record.begin(level_index, MODE_ECHO)
         self.play_chapter_music(level_index)
         self._game_loop.reset_scenes(self.echo)
 
@@ -367,6 +391,7 @@ class PenumbraFlow:
         # `state.duo`. Na ordem inversa, o duo comecava na fase do solo.
         self._state.duo = self.duo
         self._runtime.load(level_index)
+        self.record.begin(level_index, MODE_DUO if self.duo else MODE_SOLO)
         self.play_chapter_music(level_index)
         self._game_loop.reset_scenes(self.gameplay)
 
@@ -377,6 +402,7 @@ class PenumbraFlow:
         O fragmento e registrado aqui, e nao no instante em que e apanhado:
         so conta se a fase foi CONCLUIDA com ele. Pegar e morrer nao vale --
         senao o desvio deixaria de ser um risco."""
+        self.record.finish(won=True)
         self.progress.completed[level_index] = True
         if self._state.shard_collected:
             self.progress.shards[level_index] = True
@@ -397,6 +423,7 @@ class PenumbraFlow:
             self.show_ending()
 
     def quit(self) -> None:
+        self.record.close()
         self._game_loop.stop()
 
     @property
@@ -541,11 +568,11 @@ class OptionsScene(IScene):
         if step and screen.selected == OPTION_MUSIC:
             progress.music_volume = min(1.0, max(0.0, progress.music_volume + 0.1 * step))
             self._flow.apply_audio_settings()
-            # Ouvir o que se ajusta, aqui tambem: o menu e mudo, entao a
-            # faixa do primeiro capitulo toca ate a tela fechar.
+            # Ouvir o que se ajusta, aqui tambem: se nada esta tocando (som
+            # religado agora, faixa ausente), a do menu volta.
             music = self._flow.music
             if music is not None and music.current is None:
-                music.play_chapter(1)
+                music.play_menu()
             progress.save()
             return
         if step and screen.selected in (OPTION_SOUND, OPTION_FULLSCREEN):
@@ -730,6 +757,7 @@ class EndingScene(IScene):
             else:
                 screen.confirmed = True
                 self._flow.ending_choice = screen.choice
+                self._flow.play_ending_music(screen.choice)
         elif self._input.is_action_pressed("quit"):
             self._flow.show_menu()
 
@@ -761,6 +789,15 @@ class MenuScene(IScene):
         self._input = input_provider
         self._grid = LevelCardGrid(catalog, preview_terrain)
         self._chrome = MenuChrome()
+        self._focused = False
+        """O cursor ja foi posto na fase sugerida nesta sessao. So na PRIMEIRA
+        abertura: depois disso o cursor e do jogador, e voltar de uma fase
+        para o menu nao pode arrasta-lo de volta para o capitulo I."""
+
+    def focus_suggested_once(self, completed: list[bool]) -> None:
+        if not self._focused:
+            self._focused = True
+            self._grid.focus_suggested(completed)
 
     @property
     def message(self) -> str:
@@ -852,6 +889,7 @@ class PenumbraScene(IScene):
             return
 
         world.step(delta_time)
+        self._flow.record.frame(delta_time, self._state.active)
 
         # O segredo e concedido no instante em que acontece, e nao no fim da
         # fase: quem o encontrou parou de proposito e merece saber agora.
@@ -861,11 +899,13 @@ class PenumbraScene(IScene):
 
         if self._state.restart_requested:
             self._flow.note_failure()
+            self._flow.record.restart()
             self._runtime.reset()
             return
         if self._state.outcome != OUTCOME_PLAYING:
             if self._state.outcome != OUTCOME_COMPLETE:
                 self._flow.note_failure()
+                self._flow.record.death()
             self._frozen_seconds = 0.0
 
     def render(self, world: World, renderer: IRenderer) -> None:
@@ -1001,10 +1041,12 @@ class EchoScene(IScene):
             return
         if self._input.is_action_pressed("restart"):
             self._flow.note_failure()
+            self._flow.record.restart()
             tape.restart()
             return
 
         tape.advance(self._input, delta_time)
+        self._flow.record.frame(delta_time)
 
         if state.echo_found and not self._echo_noted:
             self._echo_noted = True
@@ -1012,6 +1054,7 @@ class EchoScene(IScene):
         if state.outcome != OUTCOME_PLAYING:
             if state.outcome != OUTCOME_COMPLETE:
                 self._flow.note_failure()
+                self._flow.record.death()
             self._frozen_seconds = 0.0
 
     def render(self, world: World, renderer: IRenderer) -> None:

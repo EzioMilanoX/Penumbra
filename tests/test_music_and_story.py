@@ -33,7 +33,7 @@ def _read_wav(path: Path) -> tuple[np.ndarray, wave._wave_params]:
 
 
 class TestMusicFiles:
-    @pytest.mark.parametrize("chapter", sorted(TRACKS))
+    @pytest.mark.parametrize("chapter", list(TRACKS))
     def test_o_arquivo_e_exatamente_o_que_o_gerador_produz(self, chapter):
         samples, params = _read_wav(_MUSIC / TRACKS[chapter][0])
         assert (params.nchannels, params.sampwidth, params.framerate) == (1, 2, SAMPLE_RATE)
@@ -41,7 +41,7 @@ class TestMusicFiles:
             "o WAV nao bate com o gerador -- rode `python -m tools.generate_music`"
         )
 
-    @pytest.mark.parametrize("chapter", sorted(TRACKS))
+    @pytest.mark.parametrize("chapter", list(TRACKS))
     def test_o_laco_fecha_sem_estalo_e_nada_estoura(self, chapter):
         """O ultimo sample emenda no primeiro como qualquer par vizinho da
         faixa: a emenda nao pode ser o maior salto dela."""
@@ -54,12 +54,23 @@ class TestMusicFiles:
         assert 15.0 <= duration <= 40.0
         assert float(np.sqrt(np.mean(pcm ** 2))) > 0.05, "silencio nao e musica"
 
-    def test_as_tres_faixas_sao_diferentes(self):
-        tracks = [render(chapter) for chapter in sorted(TRACKS)]
+    def test_as_faixas_sao_diferentes(self):
+        tracks = [render(key) for key in TRACKS]
         assert len({t.tobytes()[:20000] for t in tracks}) == len(tracks)
 
     def test_o_jogo_pede_as_faixas_que_o_gerador_escreve(self):
         assert {name for name, _ in TRACKS.values()} == set(MUSIC_FILES.values())
+        assert {key: name for key, (name, _) in TRACKS.items()} == MUSIC_FILES
+
+    def test_os_fins_tem_as_chaves_da_escolha(self):
+        """A faixa do fim e pedida pelo valor de `EndingScreen.choice`."""
+        from penumbra.menu import EndingScreen
+
+        screen = EndingScreen()
+        choices = {screen.choice}
+        screen.move(-1)
+        choices.add(screen.choice)
+        assert choices == {"fundidos", "separados"} <= set(MUSIC_FILES)
 
 
 class _Engine:
@@ -89,7 +100,7 @@ class TestMusicPlayer:
     def test_carrega_as_tres_e_troca_por_capitulo(self):
         engine = _Engine()
         music = PenumbraMusic(engine, _MUSIC)
-        assert music.available == {1, 2, 3}
+        assert music.available == {1, 2, 3, "menu", "fundidos", "separados"}
         music.play_chapter(2)
         music.play_chapter(2)
         assert engine.plays == 1, "a fase seguinte do mesmo capitulo nao recomeca a faixa"
@@ -112,6 +123,58 @@ class TestMusicPlayer:
         music.play_chapter(1)
         assert engine.playing is None
         PenumbraMusic(None, _MUSIC).play_chapter(1)   # headless
+
+
+class TestMenuAndEndingMusic:
+    """O menu tinha silencio e o fim tocava o capitulo III. Agora o menu tem a
+    faixa dele, e o fim toca a da escolha assim que ela e confirmada."""
+
+    def _flow(self, simulation, input_provider, tmp_path, engine):
+        from penumbra.progress import Progress
+        from penumbra.scenes import PenumbraFlow
+        from penumbra.terrain import Terrain
+        from tests.conftest import CELL_SIZE, GRID_COLS, GRID_ROWS
+        from tests.test_shipped_levels import _FakeGameLoop
+
+        return PenumbraFlow(
+            _FakeGameLoop(), simulation.runtime, simulation.state,
+            simulation.catalog, simulation.tuning, input_provider,
+            preview_terrain=Terrain(GRID_COLS, GRID_ROWS, CELL_SIZE),
+            progress=Progress(simulation.catalog.count, tmp_path / "progress.json"),
+            music=PenumbraMusic(engine, _MUSIC),
+        )
+
+    def test_o_menu_toca_a_sua_faixa_sem_recomecar_entre_telas(self, simulation, input_provider, tmp_path):
+        engine = _Engine()
+        flow = self._flow(simulation, input_provider, tmp_path, engine)
+        flow.show_main()
+        assert engine.playing == "penumbra_menu"
+        flow.show_title()
+        flow.show_menu()
+        assert engine.plays == 1, "andar entre as telas do menu nao recomeca a faixa"
+        flow.start_level(0)
+        assert engine.playing == "penumbra_capitulo_1"
+        flow.show_menu()
+        assert engine.playing == "penumbra_menu"
+
+    @pytest.mark.parametrize("fuse", [False, True])
+    def test_o_fim_toca_a_faixa_da_escolha(self, simulation, input_provider, tmp_path, fuse):
+        engine = _Engine()
+        flow = self._flow(simulation, input_provider, tmp_path, engine)
+        flow.progress.shards = [True] * len(flow.progress.shards)   # fundir exige a fonte inteira
+        flow.start_level(simulation.catalog.count - 1)
+        flow.show_ending()
+        flow.ending.screen.move(-1 if fuse else 1)
+        input_provider.set_action_held("jump", True)
+        input_provider.poll()
+        flow.ending.update(simulation.world, 1 / 60)
+        assert engine.playing == ("penumbra_fundidos" if fuse else "penumbra_separados")
+        input_provider.set_action_held("jump", False)
+        input_provider.poll()
+        input_provider.set_action_held("jump", True)
+        input_provider.poll()
+        flow.ending.update(simulation.world, 1 / 60)
+        assert engine.playing == "penumbra_menu", "o epilogo volta ao menu, e a musica junto"
 
 
 class TestMusicVolumeOption:

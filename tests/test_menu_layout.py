@@ -219,3 +219,58 @@ class TestNothingLeavesTheWindow:
                 assert not (vertical and horizontal), (
                     f"{name}: {first['text']!r} e {second['text']!r} se sobrepoem"
                 )
+
+
+class TestSuggestedOrder:
+    """Uma ordem sugerida: as trinta continuam abertas, e o menu aponta a
+    proxima nao vencida do capitulo I."""
+
+    def _grid(self, simulation):
+        from penumbra.menu import LevelCardGrid
+        from penumbra.terrain import Terrain
+        from tests.conftest import CELL_SIZE, GRID_COLS, GRID_ROWS
+
+        return LevelCardGrid(simulation.catalog, Terrain(GRID_COLS, GRID_ROWS, CELL_SIZE))
+
+    def test_a_sugerida_e_a_primeira_nao_vencida_do_capitulo_um(self, simulation):
+        grid = self._grid(simulation)
+        completed = [False] * grid.count
+        assert grid.suggested(completed) == 0
+        completed[0] = completed[1] = completed[3] = True
+        assert grid.suggested(completed) == 2, "um buraco no meio e o proximo passo"
+        first = simulation.catalog.chapters[0]
+        for index in range(first.first, first.last + 1):
+            completed[index] = True
+        assert grid.suggested(completed) is None, "depois do capitulo I a ordem e do jogador"
+
+    def test_o_card_sugerido_diz_proxima_e_nada_fica_trancado(self, simulation):
+        grid = self._grid(simulation)
+        completed = [False] * grid.count
+        completed[0] = True
+        renderer = _RecordingRenderer()
+        grid.draw(renderer, completed, [False] * grid.count)
+        seals = [t["text"] for t in renderer.texts if t["text"] in ("vencida", "próxima", "aberta")]
+        assert seals.count("próxima") == 1
+        assert seals.count("vencida") == 1
+        assert "aberta" in seals
+
+    def test_o_menu_abre_na_sugerida_so_da_primeira_vez(self, simulation, input_provider, tmp_path):
+        from penumbra.progress import Progress
+        from penumbra.scenes import PenumbraFlow
+        from penumbra.terrain import Terrain
+        from tests.conftest import CELL_SIZE, GRID_COLS, GRID_ROWS
+        from tests.test_shipped_levels import _FakeGameLoop
+
+        progress = Progress(simulation.catalog.count, tmp_path / "progress.json")
+        progress.completed[0] = progress.completed[1] = True
+        flow = PenumbraFlow(
+            _FakeGameLoop(), simulation.runtime, simulation.state,
+            simulation.catalog, simulation.tuning, input_provider,
+            preview_terrain=Terrain(GRID_COLS, GRID_ROWS, CELL_SIZE),
+            progress=progress,
+        )
+        flow.show_menu()
+        assert flow.menu.selected == 2
+        flow.menu._grid.selected = 20
+        flow.show_menu()
+        assert flow.menu.selected == 20, "voltar ao menu nao arrasta o cursor de volta"

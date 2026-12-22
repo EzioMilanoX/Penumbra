@@ -629,6 +629,12 @@ porque toda nota que passa do fim é somada de volta no começo. O volume da
 música é separado do dos efeitos (Opções → MÚSICA): quem quer silêncio no
 fundo não pode perder o aviso de perigo junto.
 
+O **menu** tem a sua faixa (lá menor: a Lumen diz o tema em vidro, a Umbra
+responde embaixo, em corda), e o **fim** toca a da escolha assim que ela é
+confirmada: **fundidos** é o tema em *uníssono* — as duas vozes na mesma nota, o
+que o jogo inteiro proibiu —, e **separados** é *contraponto*: a Umbra espelha a
+Lumen (uma sobe, a outra desce), meio tempo atrás, e não resolve.
+
 **E fala.** Uma fala curta na porta de cada capítulo (`data/story/interludes.json`):
 o prólogo antes da primeira fase conta a regra — duas metades de uma fonte,
 que não podem se tocar —, a do segundo conta o conflito, e a do terceiro

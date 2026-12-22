@@ -176,6 +176,26 @@ class LevelCardGrid:
     def count(self) -> int:
         return self._catalog.count
 
+    def suggested(self, completed: list[bool]) -> int | None:
+        """A proxima fase nao vencida do capitulo I, ou `None` com ele inteiro.
+
+        As trinta estao abertas de proposito, e continuam: isto nao tranca
+        nada, so responde a quem chega "por onde eu comeco?" -- e protege de
+        pular para a 27 sem ter aprendido o que ela mistura. So o capitulo I
+        porque e o que ENSINA, uma mecanica por fase; depois dele a ordem e
+        do jogador."""
+        first = self._catalog.chapters[0]
+        for index in range(first.first, first.last + 1):
+            if not completed[index]:
+                return index
+        return None
+
+    def focus_suggested(self, completed: list[bool]) -> None:
+        """Poe o cursor na fase sugerida, se houver uma."""
+        index = self.suggested(completed)
+        if index is not None:
+            self.selected = index
+
     @property
     def chapter(self):
         return self._catalog.chapter_of(self.selected)
@@ -245,8 +265,10 @@ class LevelCardGrid:
         self._viewport_width, _ = renderer.get_viewport_size()
         self._draw_chapter_tabs(renderer, completed)
         chapter = self.chapter
+        suggested = self.suggested(completed)
         for index in range(chapter.first, chapter.last + 1):
-            self._draw_card(renderer, index, completed[index], shards[index], duo)
+            self._draw_card(renderer, index, completed[index], shards[index], duo,
+                            suggested=index == suggested)
 
     def _draw_chapter_tabs(self, renderer: IRenderer, completed: list[bool]) -> None:
         """Os capitulos numa linha, com o progresso de cada um.
@@ -277,7 +299,7 @@ class LevelCardGrid:
                                    _TEXT_FAINT, anchor="center")
 
     def _draw_card(self, renderer: IRenderer, index: int, done: bool, shard: bool,
-                   duo: bool = False) -> None:
+                   duo: bool = False, suggested: bool = False) -> None:
         x, y, width, height = self.card_rect(index)
         selected = index == self.selected
         level = self._catalog.at(index)
@@ -315,8 +337,19 @@ class LevelCardGrid:
 
         # selos: fase vencida e fragmento
         seal_y = y + height - 15.0
-        renderer.draw_text(x + 9.0, seal_y, "vencida" if done else "aberta", 10,
-                           _GOLD if done else _TEXT_FAINT)
+        # A sugerida troca "aberta" por "próxima": mesmo lugar, mesma largura,
+        # e o selo continua dizendo a verdade -- ela esta aberta, como todas.
+        if done:
+            seal, tone = "vencida", _GOLD
+        elif suggested:
+            seal, tone = "próxima", _GOLD
+        else:
+            seal, tone = "aberta", _TEXT_FAINT
+        renderer.draw_text(x + 9.0, seal_y, seal, 10, tone)
+        if suggested and not selected:
+            # Uma borda fina embaixo, na metade do peso da do card escolhido:
+            # visivel de longe sem disputar com o cursor.
+            renderer.draw_ui_rect(x, y + height - 1.0, width, 1.0, _GOLD)
         renderer.draw_text(x + width - 9.0, seal_y, "frag" if shard else "frag?", 10,
                            _GOLD if shard else _GOLD_DIM, anchor="topright")
 

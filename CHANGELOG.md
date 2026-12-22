@@ -2,6 +2,14 @@
 
 As notas de cada versão, escritas para quem joga.
 
+## Próxima versão (ainda não lançada)
+
+- **Música no menu e no fim.** O menu tem a sua faixa, e o fim toca a da sua escolha: em uníssono se os dois se fundem, em contraponto se seguem dois.
+- **A borda da luz.** Uma linha fina marca onde o éter aceso encontra o apagado, e um pino pequeno marca todo bloco que é chão da Lumen — dá para saber de quem é o chão sem depender só do brilho.
+- **Paradoxo com causa.** No solo com eco, uma linha tracejada liga a Umbra (quem mexeu no passado) ao ponto onde o eco caiu.
+- **Registro por fase.** O jogo anota, em `%APPDATA%/Penumbra/sessao.jsonl` (ao lado do progresso), cada fase jogada: tentativas, tempo, mortes por causa, trocas de ser, paradoxos e o FPS mínimo. Nada sai do seu computador.
+- **Por onde começar.** No menu, a próxima fase não vencida do capítulo I aparece como "próxima", e o cursor abre nela. Nada fica trancado.
+
 ## v0.2.0 — Solo com eco (2026-11-26)
 
 **Solo com eco** — as fases de dupla, sozinho, sem afrouxar nada

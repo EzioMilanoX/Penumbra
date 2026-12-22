@@ -55,6 +55,7 @@ from ouroboros.core.world import World
 from ouroboros.interfaces.input_provider import IInputProvider
 
 from penumbra.state import (
+    CAUSE_PARADOX,
     LUMEN,
     OUTCOME_FAILED,
     OUTCOME_PLAYING,
@@ -422,6 +423,7 @@ class TapeSession:
         state = self._state
         state.tape_paradox = False
         state.tape_paradox_x = state.tape_paradox_y = 0.0
+        state.tape_cause_x = state.tape_cause_y = 0.0
         self.paradox_tick = -1
 
     # ------------------------------------------------------------------
@@ -485,7 +487,7 @@ class TapeSession:
 
     def _check_paradox(self, index: int) -> None:
         state = self._state
-        x, y = self._lumen_position()
+        x, y = self._side_position(LUMEN)
         terrain = self._runtime.terrain
         void_top = (terrain.rows - 1) * terrain.cell_size
         died = float(state.peril[LUMEN]) >= 1.0 or y >= void_top
@@ -499,8 +501,10 @@ class TapeSession:
             return   # a Umbra morreu antes; e o presente que falhou, nao o passado
         state.tape_paradox = True
         state.tape_paradox_x, state.tape_paradox_y = x, y
+        state.tape_cause_x, state.tape_cause_y = self._side_position(UMBRA)
         self.paradox_tick = index
         state.outcome = OUTCOME_FAILED
+        state.fail_cause = CAUSE_PARADOX
         if died and index >= self.trail_count:
             # Depois do fim da fita a Lumen so espera, e pode morrer esperando
             # (no escuro, por exemplo). Nao da pra saber se foi o presente; o
@@ -512,7 +516,10 @@ class TapeSession:
             state.message = "Paradoxo: o eco da Lumen saiu do caminho gravado."
 
     def _lumen_position(self) -> tuple[float, float]:
+        return self._side_position(LUMEN)
+
+    def _side_position(self, side: int) -> tuple[float, float]:
         pool = self._transform_pool
-        row = pool.dense_row_of(int(self._state.entity_index[LUMEN]))
+        row = pool.dense_row_of(int(self._state.entity_index[side]))
         view = pool.active_view()
         return float(view["position_x"][row]), float(view["position_y"][row])

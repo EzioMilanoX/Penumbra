@@ -15,6 +15,7 @@ python -m penumbra.main            # SEMPRE da raiz, como módulo
 pytest                             # headless (~45 s); roda a simulação real
 ruff check .                       # config em pyproject.toml (E, F, I, UP, B; sem B905)
 python -m tools.audit_levels       # luz/alcance por fase (instrumento, não falha)
+python -m tools.fases_dificeis     # as fases mais difíceis, pelo registro por fase (sessao.jsonl)
 python -m tools.generate_music     # regrava data/music/*.wav — rode se mexer no gerador
 python -m tools.build_exe          # dist/Penumbra/ (onedir)
 ```
@@ -22,10 +23,9 @@ Rodar sem janela (fumaça, capturas): `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dum
 e `game_loop.tick_once(dt)`; `pygame.display.get_surface()` dá o quadro.
 
 ## Engine
-Usa a engine local (editável). **O eco depende de `ouroboros.bootstrap.replay`, que ainda não
-tem release** (local, não commitado na engine em 2026-11-24): antes de um build/release do
-Penumbra, a engine precisa commitar e versionar esse módulo, e o `pyproject.toml` daqui subir
-o `ouroboros-engine>=`. Não modifique a engine a partir daqui; lacunas contornadas ficam
+Fixa a engine na tag `v0.6.1` no `pyproject.toml` (o eco usa `ouroboros.bootstrap.replay`, que
+saiu na v0.4.0; o registro de sessão usa o `SessionLog` da v0.6.0); em desenvolvimento, a engine
+local editável por cima. Não modifique a engine a partir daqui; lacunas contornadas ficam
 anotadas no README ("O que foi parar na engine").
 
 ## Mapa
@@ -39,8 +39,13 @@ anotadas no README ("O que foi parar na engine").
 - `penumbra/audio.py` — efeitos sintetizados (`PenumbraAudio`) e música (`PenumbraMusic`).
 - `penumbra/story.py` + `data/story/interludes.json` — as falas na porta de cada capítulo.
 - `penumbra/hud.py`, `penumbra/menu.py` — desenho (fora do `World`: alocam).
+- `penumbra/session.py` — **registro por fase** (`LevelRecord` sobre o `SessionLog` da engine):
+  `%APPDATA%/Penumbra/sessao.jsonl`, só em eventos (entrar, morrer, reiniciar, sair), flush a
+  cada fase e close ao sair (`atexit`). A causa da derrota vem de `state.fail_cause` (`CAUSE_*`).
+- `penumbra/light_edge.py` — a borda da luz (contorno entre donos + pino no chão da Lumen), desenhada pelo HUD.
 - `data/levels/*.json` — fases; `duo` (diff do modo dois jogadores), `echo` (nota do eco).
-- `tools/generate_music.py` — a música, determinística; os WAVs ficam em `data/music/`.
+- `tools/generate_music.py` — a música (3 capítulos, menu, 2 fins), determinística; os WAVs ficam em `data/music/`.
+- `docs/sessao-anotada.md` (roteiros para jogar e anotar), `docs/itch-rascunho.md` (página, não publicada).
 
 ## Regras que já custaram caro
 - **Fase nova ou mudada precisa passar pelos dois guardiões**: polaridade
@@ -56,8 +61,9 @@ anotadas no README ("O que foi parar na engine").
 - Música: um teste compara os WAVs com o gerador — mudou o gerador, rode `tools.generate_music`.
 - Texto na tela: testes medem que cabe (largura ~0,6 em por glifo). Rode `pytest` depois de
   mudar qualquer frase.
-- Progresso em `%APPDATA%/Penumbra/progress.json`; testes usam `tmp_path`, nunca o save real.
+- Progresso em `%APPDATA%/Penumbra/progress.json` e registro em `sessao.jsonl` na mesma pasta;
+  testes usam `tmp_path`, nunca o save real. Só `build_game` abre o registro.
+- `penumbra.__version__` tem de bater com o `pyproject.toml` (há teste).
 
 ## Fazer depois (anotado)
 - Eco: regravar em ramos (guardar a fita anterior), e mais fases de dupla com eco.
-- Música: faixa própria para o menu e para o fim.
