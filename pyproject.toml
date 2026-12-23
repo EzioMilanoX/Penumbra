@@ -5,7 +5,7 @@ description = "Luz e Sombra: Dualidade -- puzzle-platformer cooperativo de um jo
 requires-python = ">=3.11"
 dependencies = [
     # a engine ECS compartilhada, fixada por tag (em dev: pip install -e ../OuroborosEngine)
-    "ouroboros-engine @ git+https://github.com/EzioMilanoX/OuroborosEngine.git@v0.6.1",
+    "ouroboros-engine @ git+https://github.com/EzioMilanoX/OuroborosEngine.git@v0.7.0",
 ]
 
 [project.optional-dependencies]

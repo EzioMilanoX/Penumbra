@@ -1007,13 +1007,14 @@ chama `poll()` na hora certa e o truque some junto com o arquivo.
 **O eco usa o replay da engine** (`ouroboros.bootstrap.replay`, da engine
 0.4.0) — `ReplayRecorder`, `Replay`, `ReplayInputProvider` e, nos testes,
 `world_state_hash` — e **não mexe nela**. Três lacunas ficaram contornadas
-aqui, anotadas para a engine decidir:
+aqui, anotadas para a engine decidir. As três já estão nela (0.6.0 e 0.7.0), e o
+Penumbra apagou os contornos:
 
 | lacuna | o contorno em Penumbra |
 |---|---|
-| `GameLoop` só tem passo variável | a `TapeSession` acumula o tempo e anda em ticks fixos |
-| não há como cortar um `Replay` (regravar "a partir daqui") | um `Replay` novo com as fatias de `bits`/`dts` |
-| `world_state_hash` cobre a pool inteira, sem filtro por entidade | o paradoxo compara a trajetória da Lumen gravada tick a tick, e o hash fica para o teste com a Umbra parada |
+| `GameLoop` só tem passo variável | **resolvida na engine 0.7.0**: a `TapeSession` anda no `FixedStep` da engine (o acumulador próprio saiu; o `GameLoop` do jogo continua no passo variável, só a cena do eco anda em tick fixo) |
+| não há como cortar um `Replay` (regravar "a partir daqui") | **resolvida na engine 0.6.0**: o regravar desde o paradoxo corta a fita com `Replay.truncated` |
+| `world_state_hash` cobre a pool inteira, sem filtro por entidade | **resolvida na engine 0.7.0** (`entities=`/`fields=`): os testes conferem só a Lumen, bit a bit, mesmo com a Umbra andando (`hash_lumen_only`). O paradoxo do jogo continua pela trajetória gravada, com folga de 12 px |
 
 **O que ficou aqui, e está certo onde está:** as duas grades
 (`hitbox`/`hitbox_shadow`, conseguidas parametrizando nomes de pool, sem uma

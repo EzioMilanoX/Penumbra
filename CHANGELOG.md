@@ -9,6 +9,7 @@ As notas de cada versão, escritas para quem joga.
 - **Paradoxo com causa.** No solo com eco, uma linha tracejada liga a Umbra (quem mexeu no passado) ao ponto onde o eco caiu.
 - **Registro por fase.** O jogo anota, em `%APPDATA%/Penumbra/sessao.jsonl` (ao lado do progresso), cada fase jogada: tentativas, tempo, mortes por causa, trocas de ser, paradoxos e o FPS mínimo. Nada sai do seu computador.
 - **Por onde começar.** No menu, a próxima fase não vencida do capítulo I aparece como "próxima", e o cursor abre nela. Nada fica trancado.
+- **Por dentro: o eco no passo fixo da engine.** O tique fixo do solo com eco agora é o `FixedStep` da OuroborosEngine, no lugar do acumulador próprio, e o "regravar desde o paradoxo" corta a fita com o `Replay.truncated` da engine; o eco grava e reproduz exatamente como antes (há testes que jogam a mesma sessão com o código antigo e o novo, inclusive a 30, 60 e 144 Hz). Precisa da engine **v0.7.0** (a fixação no `pyproject.toml` sobe quando ela sair).
 
 ## v0.2.0 — Solo com eco (2026-11-26)
 

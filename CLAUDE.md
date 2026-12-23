@@ -25,8 +25,11 @@ e `game_loop.tick_once(dt)`; `pygame.display.get_surface()` dá o quadro.
 ## Engine
 Fixa a engine na tag `v0.6.1` no `pyproject.toml` (o eco usa `ouroboros.bootstrap.replay`, que
 saiu na v0.4.0; o registro de sessão usa o `SessionLog` da v0.6.0); em desenvolvimento, a engine
-local editável por cima. Não modifique a engine a partir daqui; lacunas contornadas ficam
-anotadas no README ("O que foi parar na engine").
+local editável por cima. **O código atual já precisa da engine v0.7.0**: a `TapeSession` anda no
+`FixedStep` (`ouroboros.bootstrap.game_loop`) e o hash recortado (`world_state_hash(entities=,
+fields=)`) é usado nos testes do eco (o corte da fita, `Replay.truncated`, já é da v0.6.0).
+Suba a fixação para `@v0.7.0` quando a tag sair. Não modifique a engine a partir daqui; lacunas
+contornadas ficam anotadas no README ("O que foi parar na engine").
 
 ## Mapa
 - `penumbra/composition.py` — monta o World e a **ordem dos sistemas**; `build_game` (janela,
@@ -35,7 +38,10 @@ anotadas no README ("O que foi parar na engine").
 - `penumbra/systems/` — um `ISystem` por regra. Nenhum importa pygame.
 - `penumbra/scenes.py` — fluxo de telas (`PenumbraFlow`) e cenas: fase, eco, fala, pausa, menu.
 - `penumbra/tape.py` — **solo com eco**: `TapeInput` (roteia Lumen←fita, Umbra←teclado),
-  `TapeSession` (gravar/rebobinar/paradoxo, tick fixo).
+  `TapeSession` (gravar/rebobinar/paradoxo, tick fixo pelo `FixedStep` da engine, no máximo 4
+  por quadro e o excesso descartado; regravar desde o paradoxo corta com `Replay.truncated`).
+  `tests/test_tape_fixed_step.py` e `tests/test_tape_cut.py` guardam o acumulador e o corte
+  antigos como referência: mexeu no `advance` ou no corte, eles conferem que o eco é o mesmo.
 - `penumbra/audio.py` — efeitos sintetizados (`PenumbraAudio`) e música (`PenumbraMusic`).
 - `penumbra/story.py` + `data/story/interludes.json` — as falas na porta de cada capítulo.
 - `penumbra/hud.py`, `penumbra/menu.py` — desenho (fora do `World`: alocam).

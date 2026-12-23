@@ -30,9 +30,12 @@ cada metade:
 
 `GameLoop.run` passa o tempo real de cada quadro, e tempo real nao se repete:
 com ele a mesma fita gerava outra trajetoria. Aqui o mundo anda em passos de
-`TICK` (1/60 s) acumulados (`TapeSession.advance`), e as bordas de "apertou"
-sao calculadas de um tick para o outro -- nunca do quadro -- para que gravar
-e reproduzir vejam exatamente os mesmos apertos.
+`TICK` (1/60 s), acumulados pelo `FixedStep` da engine (`TapeSession.advance`),
+e as bordas de "apertou" sao calculadas de um tick para o outro -- nunca do
+quadro -- para que gravar e reproduzir vejam exatamente os mesmos apertos. O
+`GameLoop` continua no passo variavel: so a cena do eco anda em tick fixo, e o
+teclado continua amostrado uma vez por quadro (o mesmo estado para todos os
+ticks do quadro).
 
 O paradoxo e detectado comparando a Lumen do presente com a trajetoria
 gravada, tick a tick (`trail`). Sem interferencia as duas sao identicas bit a
@@ -44,6 +47,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from ouroboros.bootstrap.game_loop import FixedStep
 from ouroboros.bootstrap.replay import (
     ActionMask,
     Replay,
@@ -84,7 +88,9 @@ e folga, e e tambem o que impede uma gravacao esquecida de crescer sem fim."""
 
 MAX_TICKS_PER_FRAME = 4
 """Um quadro lento (janela arrastada, disco) nao vira uma rajada de cem ticks:
-o acumulador descarta o excesso, como `MAX_DELTA_TIME_SECONDS` da engine."""
+roda no maximo quatro e o resto do acumulador e descartado (o `FixedStep` da
+engine guardaria a sobra para os quadros seguintes; o eco prefere perder o
+tempo a correr atras dele)."""
 
 DIVERGENCE_PX = 12.0
 """Quanto o eco pode se afastar do caminho gravado antes de virar paradoxo.
@@ -247,6 +253,7 @@ class TapeSession:
         capacity: int = TAPE_TICKS,
         hash_pools: tuple[str, ...] = (),
         hash_every: int = 30,
+        hash_lumen_only: bool = False,
         grids=(),
     ) -> None:
         self._grids = tuple(grids)
@@ -263,6 +270,10 @@ class TapeSession:
         self.mask = ActionMask(TAPE_ACTIONS)
         self.capacity = int(capacity)
         self._hash_pools = tuple(hash_pools)
+        self._hash_lumen_only = bool(hash_lumen_only)
+        """Com `hash_lumen_only`, o hash de `hash_pools` recorta so a entidade
+        da Lumen (`world_state_hash(..., entities=)` da engine): a vigia bit a
+        bit do eco vale mesmo com a Umbra andando no presente."""
         self._recorder = ReplayRecorder(
             TAPE_ACTIONS, capacity=self.capacity,
             hash_every=hash_every if self._hash_pools else 0,
@@ -279,12 +290,19 @@ class TapeSession:
         self.tape: Replay | None = None
         self._playback: ReplayInputProvider | None = None
         self._prefix: Replay | None = None
-        self._accumulator = 0.0
+        self.clock = FixedStep(TICK, max_steps_per_frame=MAX_TICKS_PER_FRAME)
+        """O acumulador de tempo real -> ticks (o da engine). Zerado em todo
+        comeco de gravacao/reproducao."""
+        self._starts = 0
+        """Quantos comecos (`_begin_*`) ja houve: um comeco no meio de um
+        quadro (a fita encheu e rebobinou) encerra os ticks desse quadro."""
         self.paradox_tick = -1
         self.desync_frame: int | None = None
         """Primeiro tick em que o hash do mundo (quando pedido em
         `hash_pools`) difere do gravado. So os testes ligam isto: no jogo a
-        Umbra anda, e o mundo inteiro PRECISA diferir."""
+        Umbra anda, e o mundo inteiro PRECISA diferir (com `hash_lumen_only`,
+        so a Lumen entra no hash). O paradoxo do jogo continua pela distancia
+        ao `trail`, com folga de `DIVERGENCE_PX`, e nao pelo hash."""
 
     # ------------------------------------------------------------------
     # estado
@@ -374,9 +392,11 @@ class TapeSession:
         if self.tape is None:
             self.rerecord()
             return
-        cut = max(0, min(self.tape.frame_count, self.paradox_tick - REWIND_MARGIN_TICKS))
-        self._prefix = Replay(TAPE_ACTIONS, self.tape.bits[:cut], self.tape.dts[:cut],
-                              game_version=TAPE_VERSION) if cut > 0 else None
+        # O corte da engine (`Replay.truncated`, limitado a [0, frame_count]).
+        # Do prefixo so se leem `bits` e `frame_count`: a gravacao nova
+        # re-registra o trecho tick a tick, enquanto ele se repete.
+        prefix = self.tape.truncated(self.paradox_tick - REWIND_MARGIN_TICKS)
+        self._prefix = prefix if prefix.frame_count > 0 else None
         self._begin_record()
 
     def restart(self) -> None:
@@ -396,7 +416,7 @@ class TapeSession:
         self._umbra_idle.clear()
         self.input.engage(self._lumen_live, self._umbra_idle)
         self._playback = None
-        self._accumulator = 0.0
+        self._restart_clock()
         self.desync_frame = None
 
     def _begin_replay(self) -> None:
@@ -409,8 +429,12 @@ class TapeSession:
         self._playback = ReplayInputProvider(self.tape)
         self._umbra_live.clear()
         self.input.engage(self._playback, self._umbra_live)
-        self._accumulator = 0.0
+        self._restart_clock()
         self.desync_frame = None
+
+    def _restart_clock(self) -> None:
+        self.clock.reset()
+        self._starts += 1
 
     def _reset_world(self) -> None:
         """O comeco comum de gravar e de reproduzir: a fase do zero, e as
@@ -434,19 +458,24 @@ class TapeSession:
         """Um quadro de tempo real -> zero ou mais ticks fixos. O jogador e
         amostrado uma vez por tick (o mesmo estado de teclas para todos os
         ticks do quadro: as bordas saem de tick para tick). Devolve quantos
-        ticks rodaram."""
-        self._accumulator += delta_time
+        ticks rodaram.
+
+        Para no meio se a fase acabar, se o modo desligar ou se um tick
+        recomecar a passada (a fita encheu e rebobinou): o tempo que sobrava
+        no quadro nao vaza para a passada nova."""
+        clock = self.clock
+        steps = clock.advance(delta_time)
+        if steps >= MAX_TICKS_PER_FRAME:
+            clock.reset()            # quadro lento: o excesso e descartado
+        starts = self._starts
         ticks = 0
-        while self._accumulator >= TICK - 1e-9 and ticks < MAX_TICKS_PER_FRAME:
-            self._accumulator -= TICK
+        for _ in range(steps):
             if self._state.outcome != OUTCOME_PLAYING:
                 break
             self.tick(self.mask.encode(real_input))
             ticks += 1
-            if not self.active:
+            if not self.active or self._starts != starts:
                 break
-        if ticks >= MAX_TICKS_PER_FRAME:
-            self._accumulator = 0.0
         return ticks
 
     def tick(self, player_bits: int) -> None:
@@ -470,7 +499,7 @@ class TapeSession:
         self._world.step(TICK)
         self.trail[index] = self._lumen_position()
         if self._recorder.wants_hash():
-            self._recorder.record_hash(world_state_hash(self._world, self._hash_pools))
+            self._recorder.record_hash(self._world_hash())
         if self._recorder.frame_count >= self.capacity and self._state.outcome == OUTCOME_PLAYING:
             self.rewind()
 
@@ -480,10 +509,16 @@ class TapeSession:
         self._umbra_live.push(int(player_bits))
         self._world.step(TICK)
         index = playback.frame
-        if playback.wants_hash() and not playback.verify(world_state_hash(self._world, self._hash_pools)):
+        if playback.wants_hash() and not playback.verify(self._world_hash()):
             if self.desync_frame is None:
                 self.desync_frame = playback.desync_frame
         self._check_paradox(index)
+
+    def _world_hash(self) -> int:
+        if self._hash_lumen_only:
+            lumen = int(self._state.entity_index[LUMEN])
+            return world_state_hash(self._world, self._hash_pools, entities=lumen)
+        return world_state_hash(self._world, self._hash_pools)
 
     def _check_paradox(self, index: int) -> None:
         state = self._state
